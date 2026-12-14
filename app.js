@@ -235,15 +235,23 @@
     $("export").addEventListener("click", exportJSON);
     var sb = $("syncBtn");
     if (sb) sb.addEventListener("click", function () {
-      if (!window.AnnotBackend || !window.AnnotBackend.load) { flash("当前为本地模式，无云端可同步"); return; }
-      window.AnnotBackend.load(state.coder).then(function (remote) {
+      function merge(remote) {
         var n = 0;
         Object.keys(remote || {}).forEach(function (cid) {
           if (!state.ann[cid] || (remote[cid].ts || "") > (state.ann[cid].ts || "")) { state.ann[cid] = remote[cid]; n++; }
         });
         persistLocal(); renderList(); renderDetail(); renderProgress();
         flash("已从云端合并 " + n + " 条");
-      }).catch(function () { flash("云端同步失败"); });
+      }
+      if (!window.AnnotBackend || !window.AnnotBackend.load) {
+        if (!window.BACKEND_URL) { flash("当前为本地模式，无云端可同步"); return; }
+        connectBackend(function (ok) {
+          if (!ok) { flash("云端仍不可达，请检查网络或部署版本"); return; }
+          window.AnnotBackend.load(state.coder).then(merge).catch(function () { flash("云端同步失败"); });
+        });
+        return;
+      }
+      window.AnnotBackend.load(state.coder).then(merge).catch(function () { flash("云端同步失败"); });
     });
     $("file").addEventListener("change", function () { if (this.files[0]) importJSON(this.files[0]); this.value = ""; });
     document.addEventListener("keydown", function (e) {
@@ -278,10 +286,23 @@
   }
 
   /* 云端后端（GitHub Pages 版用）：Google Apps Script Web App 的 api=1 通道。
-     load 走 JSONP（GET），save 走 no-cors POST（写 Sheet，不读响应）。 */
+     读走 fetch JSON（Apps Script 响应带 Access-Control-Allow-Origin: *），JSONP 兜底；
+     写走普通 POST（text/plain 简单请求，响应可读，失败降级 no-cors）。 */
   function remoteBackend(url) {
     var seq = 0;
-    function call(params, timeoutMs) {
+    function fetchJSON(params, timeoutMs) {
+      var q = Object.keys(params).map(function (k) { return k + "=" + encodeURIComponent(params[k]); }).join("&");
+      var ctrl = window.AbortController ? new AbortController() : null;
+      return new Promise(function (resolve, reject) {
+        var to = setTimeout(function () { if (ctrl) ctrl.abort(); reject(new Error("timeout")); }, timeoutMs || 15000);
+        fetch(url + "?" + q, ctrl ? { signal: ctrl.signal } : {}).then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        }).then(function (d) { clearTimeout(to); resolve(d); })
+          .catch(function (e) { clearTimeout(to); reject(e); });
+      });
+    }
+    function jsonpCall(params, timeoutMs) {
       return new Promise(function (resolve, reject) {
         var cb = "anncb_" + (++seq) + "_" + Date.now();
         var s = document.createElement("script");
@@ -295,8 +316,11 @@
         document.head.appendChild(s);
       });
     }
+    function call(params, timeoutMs) {
+      return fetchJSON(params, timeoutMs).catch(function () { return jsonpCall(params, timeoutMs); });
+    }
     return {
-      ping: function () { return call({ api: 1, action: "ping" }, 6000).then(function (r) { return !!(r && r.ok); }); },
+      ping: function () { return call({ api: 1, action: "ping" }, 15000).then(function (r) { return !!(r && r.ok); }).catch(function () { return false; }); },
       load: function (coder) {
         return call({ api: 1, action: "load", coder: coder }).then(function (r) {
           if (!r || !r.ok) throw new Error((r && r.error) || "load failed");
@@ -305,31 +329,41 @@
       },
       save: function (coder, cid, rec) {
         var body = JSON.stringify({ action: "submit", coder: coder, cid: cid, rec: rec });
-        return fetch(url, {
-          method: "POST", mode: "no-cors",
-          headers: { "Content-Type": "text/plain;charset=utf-8" }, body: body
-        }).then(function () { return { ok: true }; });
+        return fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: body })
+          .then(function (r) { return r.ok ? r.json().catch(function () { return {}; }) : {}; })
+          .then(function (d) { return { ok: true, result: d }; })
+          .catch(function () {
+            return fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: body })
+              .then(function () { return { ok: true }; });
+          });
       }
     };
+  }
+
+  function tryPing(rb, tries) {
+    return rb.ping().then(function (ok) {
+      if (ok) return true;
+      if (tries > 1) return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return tryPing(rb, tries - 1); });
+      return false;
+    });
+  }
+
+  function connectBackend(cb) {
+    if (window.AnnotBackend) { cb(true); return; }
+    if (!window.BACKEND_URL) { cb(false); return; }
+    var rb = remoteBackend(window.BACKEND_URL);
+    setSync("正在连接云端…");
+    tryPing(rb, 2).then(function (ok) {
+      if (ok) { window.AnnotBackend = rb; setSync("已连接云端 · 自动保存", "#2e7d32"); }
+      else setSync("云端不可达 · 本地保存（点「同步云端」重试）", "#c62828");
+      cb(ok);
+    });
   }
 
   window.startAnnot = function () {
     state.items = (window.DATA || []).slice();
     $("coder").value = state.coder;
     bind();
-    if (window.BACKEND_URL && !window.AnnotBackend) {
-      var rb = remoteBackend(window.BACKEND_URL);
-      setSync("正在连接云端…");
-      rb.ping().then(function (ok) {
-        if (ok) { window.AnnotBackend = rb; setSync("已连接云端 · 自动保存", "#2e7d32"); }
-        else setSync("云端未启用，仅本地保存");
-        switchCoder(state.coder);
-      }).catch(function () {
-        setSync("云端不可达，仅本地保存", "#c62828");
-        switchCoder(state.coder);
-      });
-    } else {
-      switchCoder(state.coder);
-    }
+    connectBackend(function () { switchCoder(state.coder); });
   };
 })();

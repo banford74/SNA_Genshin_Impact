@@ -86,13 +86,15 @@ textarea{width:100%;max-width:900px;min-height:64px;padding:10px;border:1px soli
   // 云端自动保存：指向 Apps Script Web App 的 /exec（需先部署新版 Code.gs，见 README 路线 B）。
   // 留空字符串则纯本地模式（localStorage）；GAS 自托管版走 google.script.run，不受影响。
   window.BACKEND_URL = "https://script.google.com/macros/s/AKfycbxn3xvTRlu8PAomtyowuG_-wNsYzS6tuzuMpc6wD1AzL33_12C60fz_0b19lXpq9-kb1g/exec";
+  window.APP_VER = "2026-12-14d";
 </script>
 <script>
-  // 载入数据：优先 fetch data.json
-  fetch("data.json").then(function (r) { return r.json(); }).then(function (d) {
+  // 载入数据：优先 fetch data.json（带版本号，避免旧缓存）
+  var VER = window.APP_VER || "";
+  fetch("data.json?v=" + VER).then(function (r) { return r.json(); }).then(function (d) {
     window.DATA = d;
     var s = document.createElement("script");
-    s.src = "app.js";
+    s.src = "app.js?v=" + VER;
     s.onload = function () { window.startAnnot(); };
     document.body.appendChild(s);
   }).catch(function () {
