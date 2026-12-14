@@ -47,6 +47,32 @@
 
   function done(cid) { return !!state.ann[cid] && !!state.ann[cid].sentiment; }
 
+  /* 把 data.json 里的预填（LLM 预标）变成“待复核”的初始记录：
+     只填补还没有记录的 cid；时间戳用 epoch，保证云端/本地的人类结果优先覆盖。 */
+  function applyPrefill() {
+    var n = 0;
+    state.items.forEach(function (it) {
+      if (!it.prefill || !it.prefill.sent || state.ann[it.cid]) return;
+      state.ann[it.cid] = {
+        sentiment: it.prefill.sent, emotions: (it.prefill.emo || []).slice(),
+        confident: true, confidence: it.prefill.conf || 0, note: it.prefill.note || "",
+        reviewed: false, ts: "1970-01-01T00:00:00.000Z"
+      };
+      n++;
+    });
+    if (n) { persistLocal(); flash("已自动埋入 " + n + " 条 LLM 预填，改动即算复核"); }
+    return n;
+  }
+
+  function reviewedCount() {
+    var n = 0;
+    state.items.forEach(function (it) {
+      var r = state.ann[it.cid];
+      if (r && r.sentiment && r.reviewed !== false) n++;
+    });
+    return n;
+  }
+
   function filtered() {
     var q = state.query.trim().toLowerCase();
     return state.items.filter(function (it) {
@@ -91,8 +117,9 @@
     var total = state.items.length, d = 0;
     state.items.forEach(function (it) { if (done(it.cid)) d++; });
     var pct = total ? Math.round((d * 100) / total) : 0;
+    var rv = reviewedCount();
     $("bar").style.width = pct + "%";
-    $("prog").textContent = d + " / " + total + "（" + pct + "%）";
+    $("prog").textContent = d + " / " + total + "（" + pct + "%）" + (d > rv ? " · 人工已复核 " + rv : "");
   }
 
   function renderDetail() {
@@ -101,7 +128,8 @@
     if (!it) { $("detail").innerHTML = '<div class="empty">没有可标注的帖子</div>'; return; }
     var html = "";
     html += '<div class="head"><div class="row1">' + esc(it.region) + " · " + esc(it.year) + " · " + esc(it.date) + "</div>";
-    html += '<div class="row2">cid: <code>' + esc(it.cid) + "</code> · part " + esc(it.part) + " · pid " + esc(it.pid) + " · " + esc(it.len) + " 字</div></div>";
+    html += '<div class="row2">cid: <code>' + esc(it.cid) + "</code> · part " + esc(it.part) + " · pid " + esc(it.pid) + " · " + esc(it.len) + " 字" +
+      (rec && rec.reviewed === false ? ' · <b style="color:#b26a00">LLM 预填，待复核</b>' : "") + "</div></div>";
     html += '<div class="post" id="postText">' + esc(it.text) + "</div>";
     html += '<div class="q">情感（必答）</div><div class="row">';
     SENT.forEach(function (s) {
@@ -136,7 +164,7 @@
       };
     }
     function commit(patch) {
-      var r = base(); Object.assign(r, patch); saveItem(cur, r);
+      var r = base(); Object.assign(r, patch); r.reviewed = true; saveItem(cur, r);
       if (patch.sentiment) { state.idx++; renderList(); renderDetail(); }
     }
     Array.prototype.forEach.call($("detail").querySelectorAll(".sent"), function (b) {
@@ -200,9 +228,9 @@
       if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
       if (e.key === "j") goNext();
       if (e.key === "k") goPrev();
-      if (e.key === "1") { var it = current(); if (it) saveItem(it.cid, Object.assign(baseRec(it.cid), { sentiment: "positive", ts: now() })); state.idx++; renderList(); renderDetail(); }
-      if (e.key === "2") { var it2 = current(); if (it2) saveItem(it2.cid, Object.assign(baseRec(it2.cid), { sentiment: "neutral", ts: now() })); state.idx++; renderList(); renderDetail(); }
-      if (e.key === "3") { var it3 = current(); if (it3) saveItem(it3.cid, Object.assign(baseRec(it3.cid), { sentiment: "negative", ts: now() })); state.idx++; renderList(); renderDetail(); }
+      if (e.key === "1") { var it = current(); if (it) saveItem(it.cid, Object.assign(baseRec(it.cid), { sentiment: "positive", reviewed: true, ts: now() })); state.idx++; renderList(); renderDetail(); }
+      if (e.key === "2") { var it2 = current(); if (it2) saveItem(it2.cid, Object.assign(baseRec(it2.cid), { sentiment: "neutral", reviewed: true, ts: now() })); state.idx++; renderList(); renderDetail(); }
+      if (e.key === "3") { var it3 = current(); if (it3) saveItem(it3.cid, Object.assign(baseRec(it3.cid), { sentiment: "negative", reviewed: true, ts: now() })); state.idx++; renderList(); renderDetail(); }
     });
   }
 
@@ -215,6 +243,7 @@
     state.coder = coder; localStorage.setItem("ann:coder", coder);
     state.ann = {}; state.idx = 0;
     try { var raw = localStorage.getItem(storeKey()); if (raw) state.ann = JSON.parse(raw); } catch (e) {}
+    applyPrefill();
     if (window.AnnotBackend && window.AnnotBackend.load) {
       window.AnnotBackend.load(coder).then(function (remote) {
         Object.keys(remote || {}).forEach(function (cid) {
