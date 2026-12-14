@@ -61,6 +61,8 @@ textarea{width:100%;max-width:900px;min-height:64px;padding:10px;border:1px soli
   </label>
   <div id="progressWrap"><div id="barWrap"><div id="bar"></div></div><span id="prog">0 / 0</span></div>
   <div class="sp"></div>
+  <span id="sync" style="font-size:12px;color:var(--muted)"></span>
+  <button id="syncBtn" title="从云端重新拉取并合并">同步云端</button>
   <button id="export">导出 JSON</button>
   <label style="cursor:pointer">导入 <input type="file" id="file" accept=".json" style="display:none"></label>
 </header>
@@ -80,6 +82,11 @@ textarea{width:100%;max-width:900px;min-height:64px;padding:10px;border:1px soli
   <section id="detail"></section>
 </main>
 <div id="flash"></div>
+<script>
+  // 云端自动保存：指向 Apps Script Web App 的 /exec（需先部署新版 Code.gs，见 README 路线 B）。
+  // 留空字符串则纯本地模式（localStorage）；GAS 自托管版走 google.script.run，不受影响。
+  window.BACKEND_URL = "https://script.google.com/macros/s/AKfycbyk6NKG8tNGJcw96j--zbFK1gSeRAV9nZB90VFC6KAVsk-TJXbqzH3f1hHJjP7ffI5NHg/exec";
+</script>
 <script>
   // 载入数据：优先 fetch data.json
   fetch("data.json").then(function (r) { return r.json(); }).then(function (d) {

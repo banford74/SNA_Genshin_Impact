@@ -34,9 +34,19 @@
     state.ann[cid] = rec;
     persistLocal();
     if (window.AnnotBackend && window.AnnotBackend.save) {
-      window.AnnotBackend.save(state.coder, cid, rec).catch(function () { flash("云端保存失败，已存本地"); });
+      window.AnnotBackend.save(state.coder, cid, rec).then(function () {
+        setSync("云端已保存 " + new Date().toLocaleTimeString());
+      }).catch(function () {
+        flash("云端保存失败，已存本地");
+        setSync("云端失败 · 本地已存", "#c62828");
+      });
     }
     renderList(); renderDetail(); renderProgress();
+  }
+
+  function setSync(msg, color) {
+    var el = $("sync"); if (!el) return;
+    el.textContent = msg; el.style.color = color || "";
   }
 
   function flash(msg) {
@@ -223,6 +233,18 @@
     $("search").addEventListener("input", function () { state.query = this.value; state.idx = 0; renderList(); });
     $("filter").addEventListener("change", function () { state.filter = this.value; state.idx = 0; renderList(); });
     $("export").addEventListener("click", exportJSON);
+    var sb = $("syncBtn");
+    if (sb) sb.addEventListener("click", function () {
+      if (!window.AnnotBackend || !window.AnnotBackend.load) { flash("当前为本地模式，无云端可同步"); return; }
+      window.AnnotBackend.load(state.coder).then(function (remote) {
+        var n = 0;
+        Object.keys(remote || {}).forEach(function (cid) {
+          if (!state.ann[cid] || (remote[cid].ts || "") > (state.ann[cid].ts || "")) { state.ann[cid] = remote[cid]; n++; }
+        });
+        persistLocal(); renderList(); renderDetail(); renderProgress();
+        flash("已从云端合并 " + n + " 条");
+      }).catch(function () { flash("云端同步失败"); });
+    });
     $("file").addEventListener("change", function () { if (this.files[0]) importJSON(this.files[0]); this.value = ""; });
     document.addEventListener("keydown", function (e) {
       if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
@@ -255,10 +277,59 @@
     renderList(); renderDetail(); renderProgress();
   }
 
+  /* 云端后端（GitHub Pages 版用）：Google Apps Script Web App 的 api=1 通道。
+     load 走 JSONP（GET），save 走 no-cors POST（写 Sheet，不读响应）。 */
+  function remoteBackend(url) {
+    var seq = 0;
+    function call(params, timeoutMs) {
+      return new Promise(function (resolve, reject) {
+        var cb = "anncb_" + (++seq) + "_" + Date.now();
+        var s = document.createElement("script");
+        var done = false;
+        var to = setTimeout(function () { cleanup(); if (!done) { done = true; reject(new Error("timeout")); } }, timeoutMs || 12000);
+        function cleanup() { clearTimeout(to); try { delete window[cb]; } catch (e) {} if (s.parentNode) s.parentNode.removeChild(s); }
+        window[cb] = function (d) { if (done) return; done = true; cleanup(); resolve(d); };
+        s.onerror = function () { if (done) return; done = true; cleanup(); reject(new Error("network")); };
+        var q = Object.keys(params).map(function (k) { return k + "=" + encodeURIComponent(params[k]); }).join("&");
+        s.src = url + "?" + q + "&callback=" + cb;
+        document.head.appendChild(s);
+      });
+    }
+    return {
+      ping: function () { return call({ api: 1, action: "ping" }).then(function (r) { return !!(r && r.ok); }); },
+      load: function (coder) {
+        return call({ api: 1, action: "load", coder: coder }).then(function (r) {
+          if (!r || !r.ok) throw new Error((r && r.error) || "load failed");
+          return r.items || {};
+        });
+      },
+      save: function (coder, cid, rec) {
+        var body = JSON.stringify({ action: "submit", coder: coder, cid: cid, rec: rec });
+        return fetch(url, {
+          method: "POST", mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" }, body: body
+        }).then(function () { return { ok: true }; });
+      }
+    };
+  }
+
   window.startAnnot = function () {
     state.items = (window.DATA || []).slice();
     $("coder").value = state.coder;
     bind();
-    switchCoder(state.coder);
+    if (window.BACKEND_URL && !window.AnnotBackend) {
+      var rb = remoteBackend(window.BACKEND_URL);
+      setSync("正在连接云端…");
+      rb.ping().then(function (ok) {
+        if (ok) { window.AnnotBackend = rb; setSync("已连接云端 · 自动保存", "#2e7d32"); }
+        else setSync("云端未启用，仅本地保存");
+        switchCoder(state.coder);
+      }).catch(function () {
+        setSync("云端不可达，仅本地保存", "#c62828");
+        switchCoder(state.coder);
+      });
+    } else {
+      switchCoder(state.coder);
+    }
   };
 })();
