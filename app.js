@@ -296,7 +296,7 @@
       });
     }
     return {
-      ping: function () { return call({ api: 1, action: "ping" }).then(function (r) { return !!(r && r.ok); }); },
+      ping: function () { return call({ api: 1, action: "ping" }, 6000).then(function (r) { return !!(r && r.ok); }); },
       load: function (coder) {
         return call({ api: 1, action: "load", coder: coder }).then(function (r) {
           if (!r || !r.ok) throw new Error((r && r.error) || "load failed");
