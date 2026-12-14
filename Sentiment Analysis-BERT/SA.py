@@ -3,8 +3,6 @@ from transformers import BertTokenizer, BertForSequenceClassification
 import torch
 from openai import OpenAI
 
-client = OpenAI(api_key="sk-660e24e4045f4defa15ab6d64a0b4c27", base_url="https://api.deepseek.com")
-
 response = client.chat.completions.create(
     model="deepseek-reasoner",
     messages=[
