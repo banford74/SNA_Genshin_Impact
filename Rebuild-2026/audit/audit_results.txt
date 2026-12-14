@@ -1,0 +1,27 @@
+
+== SA_results.xlsx (全量) ==  rows=68425
+  Positive    7709  ( 11.27%)
+  Neutral    48721  ( 71.20%)
+  Negative   11995  ( 17.53%)
+
+== Liyue_SA_results.xlsx ==  rows=35571
+  Positive      27  (  0.08%)
+  Neutral    28411  ( 79.87%)
+  Negative    7133  ( 20.05%)
+
+== Inazuma_SA_results.xlsx ==  rows=19998
+  Positive    4965  ( 24.83%)
+  Neutral    12081  ( 60.41%)
+  Negative    2952  ( 14.76%)
+
+== region x Sentiment ==
+Sentiment  Negative  Neutral  Positive
+region                                
+Inazuma        4862    20310      7682
+Liyue          7133    28411        27
+chi2=9285.078   n=68425   CramersV=0.368
+paper: chi2=9285.078   CramersV=0.368
+
+== 论文 Table 1 (NLP 正类率) 复核 ==
+  Liyue    actual=0.0008   paper=0.2161   *** MISMATCH ***
+  Inazuma  actual=0.2338   paper=0.2338   MATCH
