@@ -13,6 +13,7 @@
   ];
   var EMO = ["anger", "anticipation", "disgust", "fear", "joy", "sadness", "surprise", "trust"];
   var EMO_ZH = { anger: "愤怒", anticipation: "期待", disgust: "厌恶", fear: "恐惧", joy: "喜悦", sadness: "悲伤", surprise: "惊讶", trust: "信任" };
+  var FLAG_ZH = { politics: "政治", culture: "文化", borderline: "边缘" };
 
   var state = {
     coder: localStorage.getItem("ann:coder") || "coder1",
@@ -89,6 +90,7 @@
       if (state.filter === "todo" && done(it.cid)) return false;
       if (state.filter === "done" && !done(it.cid)) return false;
       if (state.filter === "uncertain" && !(state.ann[it.cid] && state.ann[it.cid].confident === false)) return false;
+      if (state.filter === "flag" && !it.flag) return false;
       if (q && it.cid.toLowerCase().indexOf(q) < 0 && (it.text || "").toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
@@ -108,8 +110,9 @@
       var rec = state.ann[it.cid];
       var cls = i === state.idx ? "item sel" : "item";
       var tag = rec && rec.sentiment ? '<span class="tag ' + rec.sentiment + '">' + rec.sentiment + "</span>" : "";
+      var flag = it.flag ? ' <span class="tag flag">' + (FLAG_ZH[it.subtype] || "文化/政治") + "</span>" : "";
       return '<div class="' + cls + '" data-i="' + i + '" data-cid="' + esc(it.cid) + '">' +
-        '<div class="meta">' + esc(it.region) + " · " + esc(it.year) + " · " + esc(it.cid) + " " + tag + "</div>" +
+        '<div class="meta">' + esc(it.region) + " · " + esc(it.year) + " · " + esc(it.cid) + " " + tag + flag + "</div>" +
         '<div class="snippet">' + esc((it.text || "").slice(0, 60)) + "</div></div>";
     }).join("") || '<div class="empty">没有匹配的帖子</div>';
     Array.prototype.forEach.call(box.children, function (el) {
@@ -140,6 +143,7 @@
     html += '<div class="head"><div class="row1">' + esc(it.region) + " · " + esc(it.year) + " · " + esc(it.date) + "</div>";
     html += '<div class="row2">cid: <code>' + esc(it.cid) + "</code> · part " + esc(it.part) + " · pid " + esc(it.pid) + " · " + esc(it.len) + " 字" +
       (rec && rec.reviewed === false ? ' · <b style="color:#b26a00">LLM 预填，待复核</b>' : "") + "</div></div>";
+    if (it.flag) html += '<div class="flagbox">需重点复核（文化/政治）：<b>' + esc(FLAG_ZH[it.subtype] || "文化/政治") + "</b> · " + esc(it.why || "") + "</div>";
     html += '<div class="post" id="postText">' + esc(it.text) + "</div>";
     html += '<div class="q">情感（必答）</div><div class="row">';
     SENT.forEach(function (s) {
